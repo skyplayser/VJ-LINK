@@ -14,7 +14,7 @@ import { parseTextSpec } from "./text";
 import { CHASE_ORDERS } from "./chase";
 import { t } from "./i18n";
 import {
-  BLEND_MODES, COLOR_SOURCES_ALL, mainLayers, DRIVES, KEY_MODES, LASER_LIMITS, LAYER_COUNT, MAX_LAYERS, MAX_EFFECTS, MEDIA_ANIMS, TRANSITION_IDS, clamp01, defaultLayer, defaultMedia,
+  BLEND_MODES, isMediaClip, COLOR_SOURCES_ALL, mainLayers, DRIVES, KEY_MODES, LASER_LIMITS, LAYER_COUNT, MAX_LAYERS, MAX_EFFECTS, MEDIA_ANIMS, TRANSITION_IDS, clamp01, defaultLayer, defaultMedia,
   type TransitionStyle, type EffectSlot, type LayerState, type MediaSettings, type Rgb, type Scene, type SceneNext, type SceneTransition,
 } from "./show";
 
@@ -276,6 +276,14 @@ function partialLayer(v: unknown): Partial<LayerState> | null {
   const tm = parseTime(v.time); if (tm) out.time = tm;
   const fx = effects(v.effects); if (fx) out.effects = fx;
   const md = media(v.media); if (md) out.media = md;
+  if (isObj(v.mediaBy)) {
+    const by: Record<string, MediaSettings> = {};
+    for (const [id, m] of Object.entries(v.mediaBy).slice(0, 256)) {
+      const c = clip(id), s = media(m);
+      if (isMediaClip(c) && s) by[c] = s;
+    }
+    if (Object.keys(by).length) out.mediaBy = by;
+  }
   const vd = video(v.video); if (vd) out.video = vd;
   const cm = cam(v.cam); if (cm) out.cam = cm;
   if (isObj(v.chase)) {

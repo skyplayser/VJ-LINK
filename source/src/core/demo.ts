@@ -224,6 +224,7 @@ export function applyDemo(c: ControlContext, m: DemoMedia): void {
     if (!l) return;
     Object.assign(l, defaultLayer(), patch, { clip: null, opacity: patch.opacity ?? 1 });
     if (patch.media) l.media = { ...patch.media };
+    delete l.mediaBy;
   });
   // Logo und Titel laufen sofort
   if (m.logo && s.layers[7]) s.layers[7].clip = m.logo;

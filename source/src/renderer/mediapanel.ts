@@ -1,6 +1,6 @@
-// Lage und Animation der Grafik auf der gewählten Ebene.
+// Lage und Animation der Grafik, die auf der gewählten Ebene läuft (jede Grafik hat eigene Werte).
 import type { ControlContext } from "../core/control";
-import { KEY_MODES, MEDIA_ANIMS, forgetClip, isMediaClip, mediaIdOf, type KeyMode, type MediaAnim, type MediaSettings } from "../core/show";
+import { KEY_MODES, MEDIA_ANIMS, editMedia, forgetClip, isMediaClip, mediaIdOf, mediaOf, type KeyMode, type MediaAnim, type MediaSettings } from "../core/show";
 import type { MediaLibrary } from "./medialib";
 import { t } from "../core/i18n";
 
@@ -41,9 +41,9 @@ export class MediaPanel {
       const input = document.createElement("input"); input.type = "range";
       input.min = String(f.min); input.max = String(f.max); input.step = "1";
       const val = document.createElement("span"); val.className = "mval";
-      input.addEventListener("input", () => { const m = this.media(); if (m) (m[f.key] as number) = Number(input.value) / f.scale; });
+      input.addEventListener("input", () => { const m = this.edit(); if (m) (m[f.key] as number) = Number(input.value) / f.scale; });
       input.addEventListener("dblclick", () => {
-        const m = this.media(); if (!m) return;
+        const m = this.edit(); if (!m) return;
         (m[f.key] as number) = f.key === "scale" ? 0.6 : f.key === "animAmount" ? 0.4 : f.key === "keyTol" ? 0.25 : 0;
       });
       row.append(lab, input, val); root.append(row);
@@ -52,16 +52,16 @@ export class MediaPanel {
     const arow = document.createElement("div"); arow.className = "mrow2";
     this.anim = document.createElement("select"); this.anim.setAttribute("aria-label", t("Animation"));
     for (const a of MEDIA_ANIMS) this.anim.append(new Option(ANIM_LABEL[a], a));
-    this.anim.addEventListener("change", () => { const m = this.media(); if (m) m.anim = this.anim.value as MediaAnim; });
+    this.anim.addEventListener("change", () => { const m = this.edit(); if (m) m.anim = this.anim.value as MediaAnim; });
     this.beats = document.createElement("select"); this.beats.setAttribute("aria-label", t("Animation: Beats pro Durchlauf"));
     for (const b of BEATS) this.beats.append(new Option(`${b === 0.5 ? "½" : b} ${b === 1 ? "Beat" : "Beats"}`, String(b)));
-    this.beats.addEventListener("change", () => { const m = this.media(); if (m) m.animBeats = Number(this.beats.value); });
+    this.beats.addEventListener("change", () => { const m = this.edit(); if (m) m.animBeats = Number(this.beats.value); });
     arow.append(this.anim, this.beats);
     root.insertBefore(arow, root.querySelectorAll(".mrow")[4] ?? null);
     // Freistellen für Logos mit weißem oder schwarzem Hintergrund
     this.keySel = document.createElement("select"); this.keySel.setAttribute("aria-label", t("Freistellen"));
     for (const k of KEY_MODES) this.keySel.append(new Option(KEY_LABEL[k], k));
-    this.keySel.addEventListener("change", () => { const m = this.media(); if (m) m.keyMode = this.keySel.value as KeyMode; });
+    this.keySel.addEventListener("change", () => { const m = this.edit(); if (m) m.keyMode = this.keySel.value as KeyMode; });
     const krow = document.createElement("div"); krow.className = "mrow2 one"; krow.append(this.keySel);
     root.insertBefore(krow, root.querySelectorAll(".mrow")[5] ?? null);
     this.del = document.createElement("button"); this.del.className = "btn small-btn";
@@ -83,7 +83,12 @@ export class MediaPanel {
 
   private media(): MediaSettings | null {
     const l = this.ctx.show.layers[this.layerOf()];
-    return l && isMediaClip(l.clip) ? l.media : null;
+    return l && isMediaClip(l.clip) ? mediaOf(l) : null;
+  }
+  /** Werte zum Ändern: nur die laufende Grafik, nicht ihre Nachbarn in der Ebene. */
+  private edit(): MediaSettings | null {
+    const l = this.ctx.show.layers[this.layerOf()];
+    return l && isMediaClip(l.clip) ? editMedia(l, l.clip) : null;
   }
 
   update(): void {

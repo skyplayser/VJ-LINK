@@ -68,6 +68,11 @@ export interface LayerState {
   strobe: number;
   /** Lage und Animation, wenn der Clip eine Grafik ist („img:…“). */
   media: MediaSettings;
+  /**
+   * Eigene Lage und Animation je Grafik (Clip-ID „img:…“). Fehlt ein Eintrag, gilt `media`
+   * (so sehen Projekte aus älteren Versionen aus wie vorher).
+   */
+  mediaBy?: Record<string, MediaSettings>;
   /** Loop-Bereich, Takt-Loop und Größe, wenn der Clip ein Video ist („vid:…“). */
   video: VideoSettings;
   /** Kamera-Einstellungen, wenn der Clip eine Kamera ist („cam:…“). */
@@ -112,6 +117,17 @@ export const defaultMedia = (): MediaSettings =>
 
 export const isMediaClip = (clip: string | null): clip is string => !!clip && clip.startsWith("img:");
 export const mediaIdOf = (clip: string): string => clip.slice(4);
+
+/** Gültige Lage und Animation des Clips: die eigene der Grafik, sonst die der Ebene. */
+export const mediaOf = (l: Pick<LayerState, "clip" | "media" | "mediaBy">, clip: string | null = l.clip): MediaSettings =>
+  (clip !== null ? l.mediaBy?.[clip] : undefined) ?? l.media;
+
+/** Wie `mediaOf`, aber zum Ändern: legt für die Grafik eigene Werte an, die anderen Grafiken der Ebene bleiben, wie sie sind. */
+export function editMedia(l: Pick<LayerState, "media" | "mediaBy">, clip: string): MediaSettings {
+  return ((l.mediaBy ??= {})[clip] ??= { ...l.media });
+}
+const cloneMediaBy = (m: Record<string, MediaSettings>): Record<string, MediaSettings> =>
+  Object.fromEntries(Object.entries(m).map(([id, v]) => [id, { ...v }]));
 
 export interface EffectSlot {
   /** ID aus POST_EFFECTS (src/core/effects.ts). */
@@ -280,7 +296,7 @@ export const defaultLayer = (): LayerState => ({
 
 /** Tiefe Kopie der Ebenen (Szenen und Überblendungen dürfen nichts teilen). */
 export const cloneLayer = (l: LayerState): LayerState =>
-  ({ ...l, clips: [...l.clips], effects: l.effects.map(e => ({ ...e })), media: { ...l.media }, video: { ...l.video }, cam: { ...l.cam }, videoStart: { ...l.videoStart },
+  ({ ...l, clips: [...l.clips], effects: l.effects.map(e => ({ ...e })), media: { ...l.media }, ...(l.mediaBy ? { mediaBy: cloneMediaBy(l.mediaBy) } : {}), video: { ...l.video }, cam: { ...l.cam }, videoStart: { ...l.videoStart },
     colorSlots: [...(l.colorSlots ?? [0, 1])], laser: { ...(l.laser ?? defaultLaser()) },
     chase: l.chase ? { ...l.chase, clips: [...l.chase.clips] } : defaultChase(),
     ...(l.particles ? { particles: { ...l.particles } } : {}), ...(l.time ? { time: { ...l.time } } : {}) });
@@ -305,13 +321,18 @@ export function toggleColorSlot(l: Pick<LayerState, "colorSource" | "colorSlots"
 /** Standard-Zeile: alle fertigen Generatoren. */
 export const defaultClips = (): string[] => [...STARTER_CLIP_IDS];
 
-/** Clip in die Zeile einer Ebene aufnehmen (am Ende, ohne Doppelte). */
-export function addClip(l: LayerState, id: string): void { if (!l.clips.includes(id)) l.clips.push(id); }
+/** Clip in die Zeile einer Ebene aufnehmen (am Ende, ohne Doppelte). Eine neue Grafik beginnt mit den Vorgaben, nicht mit denen der Nachbarn. */
+export function addClip(l: LayerState, id: string): void {
+  if (l.clips.includes(id)) return;
+  l.clips.push(id);
+  if (isMediaClip(id) && l.clip !== id) (l.mediaBy ??= {})[id] = defaultMedia();
+}
 
 /** Clip aus der Zeile nehmen; läuft er gerade, wird er gestoppt. */
 export function removeClip(l: LayerState, id: string): void {
   l.clips = l.clips.filter(c => c !== id);
   if (l.clip === id) l.clip = null;
+  if (l.mediaBy) delete l.mediaBy[id];
 }
 
 /** Einen Clip im Raster verschieben. Gespeicherte Szenen behalten ihre Playback-Einstellungen. */
@@ -327,6 +348,8 @@ export function moveClip(state: ShowState, scenes: readonly Scene[], from: numbe
     source.clips = source.clips.filter(c => c !== id);
   } else {
     const playing = source.clip === id;
+    // Lage und Animation wandern mit der Grafik
+    if (isMediaClip(id) && !target.clips.includes(id)) (target.mediaBy ??= {})[id] = { ...mediaOf(source, id) };
     removeClip(source, id);
     if (playing && !target.clip) target.clip = id;
   }
@@ -336,7 +359,12 @@ export function moveClip(state: ShowState, scenes: readonly Scene[], from: numbe
     const sourcePatch = layers?.[from], targetPatch = layers?.[to];
     if (from === to && !sourcePatch?.clips?.includes(id)) continue;
     if (sourcePatch?.clips) sourcePatch.clips = sourcePatch.clips.filter(c => c !== id);
-    if (targetPatch?.clips) { targetPatch.clips = [...targetPatch.clips]; insert(targetPatch.clips); }
+    if (targetPatch?.clips) {
+      const m = sourcePatch?.mediaBy?.[id] ?? sourcePatch?.media;
+      if (from !== to && isMediaClip(id) && m && !targetPatch.clips.includes(id) && targetPatch.clip !== id)
+        targetPatch.mediaBy = { ...targetPatch.mediaBy, [id]: { ...m } };
+      targetPatch.clips = [...targetPatch.clips]; insert(targetPatch.clips);
+    }
   }
   return true;
 }
@@ -348,6 +376,7 @@ export function forgetClip(state: ShowState, scenes: Scene[], id: string): void 
     if (!l) continue;
     if (l.clips) l.clips = l.clips.filter(c => c !== id);
     if (l.clip === id) l.clip = null;
+    if (l.mediaBy) { l.mediaBy = { ...l.mediaBy }; delete l.mediaBy[id]; }
   }
 }
 export const cloneLayers = (layers: readonly LayerState[]): LayerState[] => layers.map(cloneLayer);
@@ -435,7 +464,11 @@ function applyStack(layers: LayerState[], patches: readonly (Partial<LayerState>
     Object.assign(layer, patch);
     layer.name = name;
     if (patch.effects) layer.effects = patch.effects.map(e => ({ ...e }));
-    if (patch.media) layer.media = { ...patch.media };
+    if (patch.media) {
+      layer.media = { ...patch.media };
+      // Szene ohne eigene Werte je Grafik (ältere Version): es gilt wieder `media` für alle
+      if (patch.mediaBy) layer.mediaBy = cloneMediaBy(patch.mediaBy); else delete layer.mediaBy;
+    }
     if (patch.clips) layer.clips = [...patch.clips];
     if (patch.video) layer.video = { ...patch.video };
     if (patch.laser) layer.laser = { ...patch.laser };

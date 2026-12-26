@@ -21,7 +21,7 @@ import { DmxDecoder, DMX_MODE_STANDARD_CHANNELS, CH, channelListCsv } from "../c
 import { handleLj, handleOsc, recallScene, showBack, showGo, showStop, tickAuto, tickTransition, tickVideoStarts, type ControlContext } from "../core/control";
 import { CLUB_STANDARD_RULES, newLjState, parseLjMessage } from "../core/ljlink";
 import { CATEGORY_LABEL, EFFECTS, EFFECT_BY_ID, POST_EFFECTS, READY_GENERATORS, type EffectCategory } from "../core/effects";
-import { BLEND_MODES, COLOR_SOURCES_ALL, DRIVES, type Drive, MAX_LAYERS, addClip, addLayer, defaultScenes, moveClip, removeClip, removeLayer, SLOT_NAMES, defaultShow, type BlendMode, type ColorSource } from "../core/show";
+import { BLEND_MODES, COLOR_SOURCES_ALL, DRIVES, type Drive, MAX_LAYERS, addClip, addLayer, defaultScenes, editMedia, moveClip, removeClip, removeLayer, SLOT_NAMES, defaultShow, type BlendMode, type ColorSource } from "../core/show";
 import { LedFeedback, MappingTable, MidiClock, defaultKeyMappings, oscValue, parseMidi, type MapProtocol } from "../core/mapping";
 import { MapMode } from "./mapmode";
 import { LibraryPanel } from "./librarypanel";
@@ -440,7 +440,7 @@ function addText(layer: number): void {
     addClip(l, id);
     l.clip = id;
     // Text-Rahmen ist bildschirmfüllend: ganze Höhe, ohne Animation
-    Object.assign(l.media, { scale: 1, x: 0, y: 0, rotation: 0, anim: "none", keyMode: "none" });
+    Object.assign(editMedia(l, id), { scale: 1, x: 0, y: 0, rotation: 0, anim: "none", keyMode: "none" });
     if (layer > 0 && l.opacity < 0.05) l.opacity = 1;
     rebuildGrid(); libraryPanel.render(); fxPanel.select(layer);
     toast(t("Text „{name}“ liegt jetzt auf Ebene {n}. Zum Bearbeiten auf den Stift am Clip klicken.", { name: p.name, n: layer + 1 }));
@@ -647,8 +647,9 @@ async function importFiles(files: FileList | File[], layer: number): Promise<voi
     rebuildGrid();
     libraryPanel.render();
     l.clip = first;
-    const bg = first.startsWith("img:") ? library.background.get(first.slice(4)) : undefined;
-    if (bg) l.media.keyMode = bg;
+    const bgOf = (id: string) => (id.startsWith("img:") ? library.background.get(id.slice(4)) : undefined);
+    const bg = bgOf(first);
+    for (const id of imported) { const b = bgOf(id); if (b) editMedia(l, id).keyMode = b; }
     if (layer > 0 && l.opacity < 0.05) l.opacity = 1;
     fxPanel.select(layer);
     const where = t("Ebene {n}", { n: layer + 1 });

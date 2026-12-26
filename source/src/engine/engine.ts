@@ -5,7 +5,7 @@
 import { CAM_LOOKS, camIdOf, isCamClip, isMaskLook, usesFigure } from "../core/camera";
 import { SAFE_FLASH_HZ, WAVE_POINTS, flashMax, bandsFrom, beatPulse, layerDrive, liveBands, strobeGain, strobeGate, strobeWhite } from "../core/audio";
 import { TEST_IDS, defaultLaser, layerPalette, mainLayers,
-  MAX_LAYERS, TRANSITION_IDS, isMediaClip, mediaIdOf, transitionProgress, type BlendMode, type ColorSource, type LayerState, type Rgb, type ShowState,
+  MAX_LAYERS, TRANSITION_IDS, isMediaClip, mediaIdOf, mediaOf, transitionProgress, type BlendMode, type ColorSource, type LayerState, type Rgb, type ShowState,
 } from "../core/show";
 import { mediaTransform } from "../core/media";
 import { chaseAt } from "../core/chase";
@@ -401,13 +401,13 @@ export class Engine {
 
     if (media) {
       // 1a) Grafik mit Animation
-      const im = this.img;
+      const im = this.img, ms = mediaOf(l);
       const tf = isVideo
         ? { x: 0, y: 0, rotation: 0, scale: fitScale(l.video.fit, w / h, media.w / Math.max(1, media.h), media.h, h) }
         // Zeit-Clips: Lage aus dem Abschnitt „Lage“ der Ebene, ohne Animation (die Zeit soll ruhig stehen)
         : isTimeClip(l.clip) ? (() => { const lz = l.laser ?? defaultLaser(); return { x: lz.x * 0.5, y: lz.y * 0.5, scale: lz.size, rotation: ((lz.rot ?? 0) * Math.PI) / 180 }; })()
         // Antrieb „Statisch“: Grafiken (auch Now Playing) stehen still, nur Lage, Größe und Drehung gelten
-        : mediaTransform(l.drive === "static" ? { ...l.media, anim: "none" } : l.media, drv.beat, time);
+        : mediaTransform(l.drive === "static" ? { ...ms, anim: "none" } : ms, drv.beat, time);
       gl.useProgram(im.p);
       gl.uniform1f(this.loc(im, "uOpacity"), fade);
       gl.uniform1i(this.loc(im, "uImg"), 0);
@@ -417,8 +417,8 @@ export class Engine {
       gl.uniform2f(this.loc(im, "uPos"), tf.x * (w / h), tf.y);
       gl.uniform1f(this.loc(im, "uScale"), tf.scale);
       gl.uniform1f(this.loc(im, "uRot"), tf.rotation);
-      gl.uniform1i(this.loc(im, "uKeyMode"), isVideo ? 0 : l.media.keyMode === "white" ? 1 : l.media.keyMode === "black" ? 2 : 0);
-      gl.uniform1f(this.loc(im, "uKeyTol"), l.media.keyTol ?? 0.25);
+      gl.uniform1i(this.loc(im, "uKeyMode"), isVideo ? 0 : ms.keyMode === "white" ? 1 : ms.keyMode === "black" ? 2 : 0);
+      gl.uniform1f(this.loc(im, "uKeyTol"), ms.keyTol ?? 0.25);
       // Kamera: spiegeln, Silhouette (Farbe der Ebene, bei „Original“ schwarz)
       const ref = camLayer && l.cam.bgStamp > 0 ? this.camRef.get(camIdOf(l.clip!)) : undefined;
       gl.uniform1i(this.loc(im, "uMirror"), camLayer && l.cam.mirror ? 1 : 0);

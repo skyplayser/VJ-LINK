@@ -99,6 +99,7 @@ export function applyStarter(c: ControlContext, m: StarterMedia): void {
     if (!l) return;
     Object.assign(l, defaultLayer(), patch, { clip: null, opacity: patch.opacity ?? 1 });
     if (patch.media) l.media = { ...patch.media };
+    delete l.mediaBy;
   });
   if (m.logo && s.layers[5]) s.layers[5].clip = m.logo;
   s.slots = STARTER_SLOTS.map(x => [...x] as unknown as Rgb);

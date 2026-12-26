@@ -648,18 +648,23 @@ function openWindowOutput(): void {
   win.on("resize", () => { clearTimeout(timer); timer = setTimeout(() => control?.webContents.send("displays", listDisplays()), 150); });
 }
 
+/**
+ * Grafiken, Live-Grafiken (Text, Now Playing, Wellenform) und das letzte Bild an ein frisch geladenes Fenster schicken.
+ * Bei jedem Laden (auch nach einem Neuladen), nicht bei „ready-to-show“: das kommt für das unsichtbare NDI-Fenster
+ * (offscreen) nicht, dann fehlten dort alle Grafiken, die es schon vor dem Start gab (Text, Logos).
+ */
+async function syncViewer(win: BrowserWindow): Promise<void> {
+  // Grafiken zuerst, damit das erste Bild vollständig ist.
+  for (const item of (await storage?.allMedia()) ?? []) if (!win.isDestroyed()) win.webContents.send("media", { type: "add", item });
+  for (const ev of liveMedia.values()) if (!win.isDestroyed()) win.webContents.send("media", ev);
+  if (lastFrame && !win.isDestroyed()) win.webContents.send("frame", lastFrame);
+}
+
 function wireOutput(win: BrowserWindow, id: number): void {
   win.loadFile(rendererFile("output.html"), { query: { display: String(id) } });
-  win.once("ready-to-show", async () => {
-    if (!isNdiOutput(id)) win.show();
-    // Grafiken zuerst, damit das erste Bild vollständig ist.
-    for (const item of (await storage?.allMedia()) ?? []) if (!win.isDestroyed()) win.webContents.send("media", { type: "add", item });
-    // Live-Grafiken (Bauchbinde, Wellenform), die gerade gelten
-    for (const ev of liveMedia.values()) if (!win.isDestroyed()) win.webContents.send("media", ev);
-    if (lastFrame && !win.isDestroyed()) win.webContents.send("frame", lastFrame);
-  });
+  if (!isNdiOutput(id)) win.once("ready-to-show", () => win.show());
   win.on("closed", () => { outputs.delete(id); keepAwake(); control?.webContents.send("displays", listDisplays()); });
-  win.webContents.on("did-finish-load", () => win.webContents.setZoomFactor(1));
+  win.webContents.on("did-finish-load", () => { win.webContents.setZoomFactor(1); void syncViewer(win); });
   // Stürzt ein Ausgang ab (GPU, Speicher), sofort neu öffnen statt schwarz zu bleiben.
   win.webContents.on("render-process-gone", (_e, d) => {
     if (d.reason === "clean-exit") return;
@@ -715,13 +720,9 @@ function openMonitor(): void {
   monitor = win;
   win.setMenuBarVisibility(false);
   win.loadFile(rendererFile("monitor.html"));
-  win.once("ready-to-show", async () => {
-    win.show();
-    for (const item of (await storage?.allMedia()) ?? []) if (!win.isDestroyed()) win.webContents.send("media", { type: "add", item });
-    for (const ev of liveMedia.values()) if (!win.isDestroyed()) win.webContents.send("media", ev);
-    if (lastFrame && !win.isDestroyed()) win.webContents.send("frame", lastFrame);
-  });
-  win.webContents.on("did-finish-load", () => win.webContents.setZoomFactor(1));
+  win.once("ready-to-show", () => win.show());
+  // Auch nach dem Neuladen (Grafik-Reset im Vorschau-Fenster) alle Grafiken neu schicken
+  win.webContents.on("did-finish-load", () => { win.webContents.setZoomFactor(1); void syncViewer(win); });
   let timer: NodeJS.Timeout | undefined;
   const keep = () => { clearTimeout(timer); timer = setTimeout(() => { if (!win.isDestroyed()) saveMonitor({ open: true, bounds: win.getNormalBounds() }); }, 400); };
   win.on("move", keep); win.on("resize", keep);
